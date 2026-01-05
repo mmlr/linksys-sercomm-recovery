@@ -5,6 +5,7 @@ import codecs
 import binascii
 import struct
 import threading
+import sys
 
 
 FLASH_OFFSET = 0x50000
@@ -176,16 +177,27 @@ class PID:
 
 	def match(self, data):
 		other = PID(data)
+		errors = []
 
 		if self.pid != other.pid:
-			raise ValueError('pid mismatch between file and device')
+			errors.append(
+				f'pid mismatch {self.pid} (file) vs. {other.pid} (device)')
 
 		if self.hw_revision != other.hw_revision:
-			raise ValueError('hw revision mismatch between file and device')
+			errors.append('hw revision mismatch {self.hw_revision} (file) vs.'
+				f' {other.hw_revision} (device)')
 
-		if self.function_code != other.function_code \
-			or self.company_code != other.company_code:
-			raise ValueError('function or company code mismatch')
+		if self.function_code != other.function_code:
+			errors.append(f'function code mismatch {self.function_code} (file)'
+				f' vs. {other.function_code} (device)')
+
+		if self.company_code != other.company_code:
+			errors.append(f'company code mismatch {self.company_code} (file)'
+				f' vs. {other.company_code} (device)')
+
+		if errors:
+			print('\n'.join(errors))
+			return False
 
 		print(f'pid match ok, going from {other.formatted} to {self.formatted}')
 		return True
@@ -252,6 +264,8 @@ parser = argparse.ArgumentParser(
 parser.add_argument('--interface', help='The network interface to bind to')
 parser.add_argument('--flash-offset', type=lambda x: int(x, 0),
 	default=FLASH_OFFSET, help='The start address of the firmware in the flash')
+parser.add_argument('--force', default=False, action='store_true',
+	help='Force firmware delivery even on PID mismatches')
 
 parser.add_argument('firmwarefile')
 
@@ -300,7 +314,8 @@ with open(args.firmwarefile, 'rb') as file:
 print('searching firmware image for product id')
 
 offset, pid = PID.search(firmware)
-pid.match(response.payload)
+if not pid.match(response.payload) and not args.force:
+	sys.exit(1)
 
 print('product id matched')
 
